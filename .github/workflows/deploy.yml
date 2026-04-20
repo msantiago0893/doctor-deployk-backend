@@ -1,0 +1,73 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+
+jobs:
+  build-test-analyze-deploy:
+    runs-on: self-hosted
+
+    env:
+      IMAGE_NAME: my-app
+      IMAGE_TAG: latest
+      REGISTRY: local
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # ---------------------------
+      # Build (Java ejemplo)
+      # ---------------------------
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Fix permisos
+        run: chmod +x mvnw
+      
+      - name: Build project
+        run: mvn clean package -DskipTests
+
+      - name: Run tests
+        run: mvn test
+
+      # ---------------------------
+      # SonarQube Analysis
+      # ---------------------------
+      - name: SonarQube Scan
+        env:
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          mvn sonar:sonar \
+            -Dsonar.projectKey=my-app \
+            -Dsonar.host.url=$SONAR_HOST_URL \
+            -Dsonar.login=$SONAR_TOKEN
+
+      # (Opcional pero recomendable: bloquear si falla quality gate)
+      #- name: Wait for Quality Gate
+      #  run: |
+      #    mvn sonar:sonar \
+      #      -Dsonar.qualitygate.wait=true \
+      #      -Dsonar.host.url=${{ secrets.SONAR_HOST_URL }} \
+      #      -Dsonar.login=${{ secrets.SONAR_TOKEN }}
+            
+      # ---------------------------
+      # Docker Build
+      # ---------------------------
+      - name: Build Docker image
+        run: |
+          docker build -t $IMAGE_NAME:$IMAGE_TAG .
+
+      # ---------------------------
+      # Load image into Minikube
+      # ---------------------------
+      - name: Load image into Minikube
+        run: |
+          minikube image load $IMAGE_NAME:$IMAGE_TAG
+
